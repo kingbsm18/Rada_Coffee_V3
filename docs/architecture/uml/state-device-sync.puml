@@ -1,0 +1,14 @@
+@startuml
+title State — Edge Queue and Sync
+[*] --> OnlineReady
+OnlineReady --> EventPersisted : observation committed locally
+EventPersisted --> Uploading : connectivity available
+Uploading --> Acknowledged : explicit accepted or duplicate receipt
+Uploading --> EventPersisted : timeout / transient failure
+EventPersisted --> EventPersisted : offline / restart; retain stable event ID
+Acknowledged --> [*] : local sync state committed
+Uploading --> Quarantined : explicit permanent schema rejection
+Quarantined --> EventPersisted : operator/config correction and replay policy permits
+note right : Do not delete unacknowledged events on timeout.
+Queue capacity and poison policy unresolved.
+@enduml

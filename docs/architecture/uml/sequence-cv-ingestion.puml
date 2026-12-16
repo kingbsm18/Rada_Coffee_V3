@@ -1,0 +1,24 @@
+@startuml
+title Sequence — Offline CV Event Synchronization
+participant "Edge Publisher" as Pub
+database "Local SQLite" as Local
+participant "CloudSyncClient" as Sync
+participant "Device API" as API
+participant "CV Ingestion" as Ingest
+database "Cloud event store" as Store
+participant "Reconciliation worker" as Recon
+Pub -> Local : append(event_id, observation)
+Local --> Pub : committed
+Pub -> Sync : wake
+Sync -> Local : load pending stable IDs
+Local --> Sync : batch
+Sync -> API : POST versioned event batch
+API -> Ingest : authenticate, validate and deduplicate
+Ingest -> Store : append accepted events
+Store --> Ingest : commit
+Ingest --> API : accepted / duplicate / rejected IDs
+API --> Sync : receipt
+Sync -> Local : mark only accepted/duplicate IDs
+Ingest -> Recon : enqueue eligible site window
+note over Pub,Sync : On timeout, retain rows and retry the same IDs.
+@enduml

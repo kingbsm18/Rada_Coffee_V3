@@ -1,0 +1,32 @@
+@startuml
+title RADA Coffee V3 — Edge Components
+left to right direction
+package "Rust / Tokio Edge Runtime" {
+  component "Camera supervisor" as Supervisor
+  component "CameraSource per camera" as Camera
+  component "VideoPipeline" as Pipeline
+  component "InferenceEngine" as Infer
+  component "ObjectTracker per camera" as Tracker
+  component "EventPublisher" as Publisher
+  component "LocalEventStore" as Store
+  component "CloudSyncClient" as Sync
+  component "DeviceHealthMonitor" as Health
+}
+cloud "RTSP cameras" as Cameras
+cloud "RADA Device API" as Cloud
+database "SQLite durable queue" as SQLite
+artifact "Versioned ONNX model" as Model
+Cameras --> Camera : local RTSP
+Supervisor --> Camera
+Camera --> Pipeline : owned frames
+Pipeline --> Infer
+Infer --> Model
+Pipeline --> Tracker
+Tracker --> Publisher : CV observations
+Publisher --> Store : append before sync
+Store --> SQLite
+Sync --> Store : pending / ack
+Sync --> Cloud : HTTPS JSON
+Health --> Cloud : health
+note bottom of Publisher : Observations only;\nno POS matching or anomaly rules
+@enduml

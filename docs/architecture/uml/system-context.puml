@@ -1,0 +1,19 @@
+@startuml
+title RADA Coffee V3 — System Context
+left to right direction
+actor Manager
+actor SuperAdmin
+cloud "POS provider" as POS
+node "Edge AI Box" as Edge
+rectangle "RADA Coffee V3" {
+  component "Web application" as Web
+  component "Cloud platform" as Cloud
+}
+database "Tenant and event data" as DB
+Manager --> Web : HTTPS
+SuperAdmin --> Web : HTTPS
+Web --> Cloud : Business / Control API
+POS --> Cloud : Connector sync / webhooks
+Edge --> Cloud : Authenticated HTTPS\nconfig, events, health, commands
+Cloud --> DB
+@enduml

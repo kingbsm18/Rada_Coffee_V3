@@ -1,0 +1,16 @@
+@startuml
+title State — Proposed Device Command Lifecycle
+[*] --> Created
+Created --> Delivered : device polls command
+Delivered --> Accepted : accepted acknowledgement
+Delivered --> Expired : expiry reached
+Accepted --> Running : execution begins
+Running --> Succeeded : operation completes
+Running --> Failed : operation fails
+Accepted --> Failed : rejected after acceptance
+Succeeded --> [*]
+Failed --> [*]
+Expired --> [*]
+note right : Proposed protocol only. Command allowlist,
+transport and expiry policy require decision.
+@enduml

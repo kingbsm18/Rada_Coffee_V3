@@ -1,0 +1,42 @@
+@startuml
+title RADA Coffee V3 — Component Overview
+left to right direction
+actor Manager
+actor SuperAdmin
+component "Next.js Web" as Web
+package "Cloud modular application" {
+  component "Business API" as BApi
+  component "Control API" as CApi
+  component "AuthZ / Tenant" as Auth
+  component "POS connectors" as Pos
+  component "CV event ingestion" as Ingest
+  component "Configuration / Model registry" as Config
+  component "Cloud reconciliation" as Recon
+  component "Audit / Notifications / Reports" as Support
+  component "Background worker" as Worker
+}
+database "PostgreSQL" as PG
+database "Redis (transient)" as Redis
+node "Rust Edge Runtime" as Edge
+cloud "POS APIs" as POS
+Manager --> Web
+SuperAdmin --> Web
+Web --> BApi
+Web --> CApi
+BApi --> Auth
+CApi --> Auth
+Pos --> Worker
+Worker --> POS
+Pos --> PG
+Ingest --> PG
+Config --> PG
+Config --> Edge : versioned configuration
+Ingest --> Recon : durable observations
+Recon --> PG
+Recon --> Support
+Worker --> Redis
+Edge --> Ingest : versioned events
+Edge --> Config : configuration / commands
+Edge --> Support : health
+note bottom of Recon : Sole owner of reconciliation\nand business rules
+@enduml

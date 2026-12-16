@@ -1,0 +1,48 @@
+@startuml
+title RADA Coffee V3 — Cloud Components
+left to right direction
+package "Inbound adapters" {
+  component "FastAPI Business API" as Business
+  component "FastAPI Control API" as Control
+  component "Device API" as Device
+  component "POS webhook / polling adapter" as PosAdapter
+}
+package "Application and domain" {
+  component "AuthZ and tenancy" as Auth
+  component "POS integration" as Pos
+  component "CV event ingestion" as Cv
+  component "Configuration" as Config
+  component "Reconciliation domain" as Recon
+  component "Audit" as Audit
+  component "Notifications" as Notify
+  component "Reporting" as Report
+}
+package "Outbound adapters" {
+  component "PostgreSQL repositories" as Repo
+  component "Outbox / worker" as Outbox
+  component "POS provider clients" as PosClient
+  component "Notification channels" as Channel
+  component "Object storage" as Object
+}
+Business --> Auth
+Control --> Auth
+Device --> Auth
+PosAdapter --> Pos
+Pos --> PosClient
+Pos --> Repo
+Device --> Cv
+Device --> Config
+Cv --> Repo
+Config --> Repo
+Config --> Object
+Business --> Recon
+Recon --> Repo
+Recon --> Audit
+Recon --> Outbox
+Control --> Audit
+Report --> Repo
+Notify --> Channel
+Outbox --> Notify
+Outbox --> Recon
+note right of Recon : Matching, classification,\nfinancial estimate remain Cloud-owned
+@enduml

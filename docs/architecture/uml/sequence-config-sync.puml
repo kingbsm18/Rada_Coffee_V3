@@ -1,0 +1,24 @@
+@startuml
+title Sequence — Configuration Synchronization
+participant "SuperAdmin" as Admin
+participant "Control API" as API
+participant "AuthZ" as Auth
+participant "Configuration service" as Config
+database "Versioned config store" as DB
+participant "Audit" as Audit
+participant "Edge Runtime" as Edge
+Admin -> API : change configuration with expected version
+API -> Auth : authorize tenant/site action
+Auth --> API : permitted
+API -> Config : validate and create next version
+Config -> DB : persist immutable version
+Config -> Audit : append change record
+Config --> API : version and safe summary
+API --> Admin : response
+Edge -> API : GET assigned config (known version)
+API -> Config : resolve latest assigned version
+Config --> Edge : immutable snapshot
+Edge -> Edge : validate compatibility and apply
+Edge -> API : report applied version / status
+note over Config,Edge : Config ownership remains Cloud; Edge never edits canonical config.
+@enduml

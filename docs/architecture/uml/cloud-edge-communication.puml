@@ -1,0 +1,25 @@
+@startuml
+title RADA Coffee V3 — Cloud–Edge Communication
+participant "Edge Runtime" as Edge
+participant "Device API" as API
+participant "Device Auth" as Auth
+participant "Configuration" as Config
+participant "CV Ingestion" as Ingest
+database "Cloud durable store" as DB
+participant "Cloud Reconciliation" as Recon
+Edge -> API : POST device session (provisioned credential)
+API -> Auth : validate device and assigned scope
+Auth --> Edge : short-lived scoped credential
+Edge -> API : GET config (known version)
+API -> Config : resolve assigned immutable version
+Config --> Edge : snapshot / no change
+Edge -> API : POST event batch (stable event IDs)
+API -> Ingest : authenticate, validate, deduplicate
+Ingest -> DB : durable append
+DB --> Ingest : commit
+Ingest --> Edge : accepted / duplicate / rejected receipt
+Ingest -> Recon : enqueue eligible work
+Edge -> API : PUT health / command acknowledgement
+API --> Edge : response
+note over Edge,DB : Offline: SQLite retains unacknowledged events.\nRetry same event IDs; ack only explicit receipt.
+@enduml

@@ -1,0 +1,21 @@
+@startuml
+title RADA Coffee V3 — Package Dependencies
+skinparam packageStyle rectangle
+package "Frontend" as UI
+package "Cloud transport adapters" as Http
+package "Cloud application" as App
+package "Domain: tenancy / POS / reconciliation / config" as Domain
+package "Owned ports" as Ports
+package "Infrastructure adapters" as Infra
+package "Edge application" as Edge
+package "Edge hardware/runtime adapters" as Hardware
+UI ..> Http : typed API contract
+Http ..> App
+App ..> Domain
+App ..> Ports
+Infra ..|> Ports : implements
+Domain ..> Ports
+Edge ..> Hardware : uses
+note bottom of Domain : No dependency on FastAPI, ORM,\nRedis, provider SDK or React
+note bottom of Edge : No dependency on POS or Cloud\nreconciliation domain
+@enduml

@@ -1,0 +1,19 @@
+@startuml
+title State — Reconciliation Case (status dimensions)
+[*] --> Pending : evidence not complete / gates closed
+Pending --> Matched : eligible evidence allocated
+Pending --> Ambiguous : evidence insufficient for confident match
+Pending --> DataIncomplete : required attribute or mapping invalid
+Pending --> ConfirmedAnomaly : all required evidence and gates pass
+DataIncomplete --> Pending : correction/replay allowed by rule
+and service remains open
+Ambiguous --> Pending : new evidence before close
+Matched --> [*]
+ConfirmedAnomaly --> [*] : reporting at close unresolved
+(no transition to UNRESOLVED)
+Pending --> Unresolved : service closes while case unconfirmed
+Ambiguous --> Unresolved : service closes while case unconfirmed
+DataIncomplete --> Unresolved : service closes while case unconfirmed
+note right : Manager review and operational health
+are separate state dimensions.
+@enduml

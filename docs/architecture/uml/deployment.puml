@@ -1,0 +1,39 @@
+@startuml
+title RADA Coffee V3 — Deployment
+node "Manager / SuperAdmin device" {
+  artifact "Browser" as Browser
+}
+node "AWS Cloud host (baseline direction)" {
+  node "Reverse proxy / TLS" as Proxy
+  node "Docker Compose services" {
+    artifact "Next.js frontend" as Web
+    artifact "FastAPI modular backend" as API
+    artifact "Background worker" as Worker
+    database "PostgreSQL (private)" as PG
+    database "Redis (private, transient)" as Redis
+  }
+  cloud "Object storage (optional)" as S3
+}
+node "Cafe establishment" {
+  node "Edge AI Box" {
+    artifact "Rust / Tokio runtime" as Runtime
+    database "SQLite event queue" as SQLite
+    artifact "ONNX model" as ONNX
+  }
+  node "Cameras" as Cameras
+  cloud "POS provider" as POS
+}
+Browser --> Proxy : HTTPS
+Proxy --> Web
+Web --> API
+API --> PG
+Worker --> PG
+Worker --> Redis
+API --> S3
+Runtime --> API : outbound HTTPS
+Runtime --> SQLite
+Runtime --> ONNX
+Runtime --> Cameras : local RTSP
+Worker --> POS : provider connection
+note bottom of Runtime : No inbound public service required\nby this proposed topology
+@enduml

@@ -1,0 +1,40 @@
+@startuml
+title RADA Coffee V3 — Selected Interfaces
+interface Authz {
+  +authenticate(credential): Principal
+  +authorize(principal, action, tenant, site): void
+}
+interface PosIntegration {
+  +ingest(integration, payload, key): PosIngestResult
+  +sync(integration, cursor): PosSyncResult
+}
+interface CvEventIngestion {
+  +ingest_batch(device, events, batch_id): IngestReceipt
+}
+interface Reconciliation {
+  +reconcile(site, service_date, through, reason): ReconciliationRun
+}
+interface Configuration {
+  +get_device_config(device, known_version): ConfigSnapshot
+  +update(actor, change): ConfigSnapshot
+}
+class FastApiAuthAdapter
+class ProviderConnector
+class CvIngestionService
+class CloudReconciliationService
+class VersionedConfigurationService
+class PosLine
+class CvEventDto
+class ReconciliationCase
+Authz <|.. FastApiAuthAdapter
+PosIntegration <|.. ProviderConnector
+CvEventIngestion <|.. CvIngestionService
+Reconciliation <|.. CloudReconciliationService
+Configuration <|.. VersionedConfigurationService
+ProviderConnector ..> PosLine : normalizes
+CvIngestionService ..> CvEventDto : validates
+CloudReconciliationService ..> PosLine : matches
+CloudReconciliationService ..> CvEventDto : consumes observations
+CloudReconciliationService --> ReconciliationCase : creates / updates
+note bottom : PROPOSED ports. DTOs are transport/domain values;\nnot every class is an interface.
+@enduml

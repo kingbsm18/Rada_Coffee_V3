@@ -1,0 +1,22 @@
+@startuml
+title Sequence — Cloud Reconciliation Run
+participant "POS Adapter" as POS
+participant "CV Ingestion" as CV
+database "Cloud source store" as DB
+participant "Reconciliation use case" as UseCase
+participant "Reconciliation domain" as Domain
+participant "Audit / outbox" as Audit
+participant "Notification worker" as Notify
+POS -> DB : persist normalized POS source (idempotent)
+CV -> DB : persist CV observation (idempotent)
+UseCase -> DB : load eligible source + versioned config
+DB --> UseCase : scoped inputs and freshness
+UseCase -> Domain : reconcile in Cloud
+Domain --> UseCase : cases, matches, estimates
+UseCase -> DB : commit results + audit/outbox atomically
+DB --> UseCase : committed run
+UseCase -> Notify : outbox signal
+Notify -> DB : load committed alert and recipients
+note over Domain,DB : Eligibility gates apply; unresolved inputs stay pending.
+No Edge reconciliation call exists.
+@enduml
