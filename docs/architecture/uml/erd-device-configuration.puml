@@ -1,0 +1,64 @@
+@startuml
+title Candidate ERD — Device and Configuration (PROPOSED)
+hide methods
+skinparam linetype ortho
+entity tenant { * id : uuid <<PK>> }
+entity establishment { * id : uuid <<PK>>
+  tenant_id : uuid <<FK>> }
+entity edge_box { * id : uuid <<PK>>
+  tenant_id : uuid <<FK>>
+  establishment_id : uuid <<FK>>
+  status : text }
+entity device_credential { * id : uuid <<PK>>
+  tenant_id : uuid <<FK>>
+  establishment_id : uuid <<FK>>
+  box_id : uuid <<FK>>
+  secret_ref : text
+  revoked_at : timestamptz }
+entity camera { * id : uuid <<PK>>
+  tenant_id : uuid <<FK>>
+  establishment_id : uuid <<FK>>
+  box_id : uuid <<FK>>
+  endpoint_secret_ref : text }
+entity configuration_version { * id : uuid <<PK>>
+  tenant_id : uuid <<FK, NOT NULL>>
+  scope : text <<declared discriminator>>
+  establishment_id : uuid <<nullable FK, tenant-wide when scope=TENANT>>
+  parent_keys : UNIQUE(tenant_id,id); UNIQUE(tenant_id,establishment_id,id) <<PROPOSED, full>>
+  version : bigint <<partial business UQ, PROPOSED>>
+  document : jsonb }
+entity configuration_sync { * id : uuid <<PK>>
+  tenant_id : uuid <<FK>>
+  establishment_id : uuid <<FK>>
+  box_id : uuid <<FK>>
+  tenant_config_version_id : uuid <<nullable FK>>
+  establishment_config_version_id : uuid <<nullable composite FK>>
+  config_scope_check : exactly one config ref <<PROPOSED>>
+  reported_at : timestamptz }
+entity device_health_observation { * id : uuid <<PK>>
+  tenant_id : uuid <<FK>>
+  establishment_id : uuid <<FK>>
+  box_id : uuid <<FK>>
+  observed_at : timestamptz
+  received_at : timestamptz }
+tenant ||--o{ establishment
+establishment ||--o{ edge_box
+edge_box ||--o{ camera
+edge_box ||--o{ device_credential
+configuration_version ||--o{ configuration_sync
+edge_box ||--o{ device_health_observation
+note bottom
+  Secret references only; values are never ordinary relational fields.
+  Camera stream is opened by Edge locally. Health thresholds unresolved.
+  Device identity column is consistently box_id in these data models.
+  Every tenant-owned row carries tenant_id; establishment-owned rows also
+  carry establishment_id. Composite tenant/site FKs and RLS are PROPOSED.
+  Configuration scope is explicit; its parent keys are full unique constraints.
+  Child configuration references use nullable tenant/site FK alternatives
+  with an exactly-one PROPOSED CHECK and a separate tenant-only FK.
+  Partial indexes apply only to business uniqueness and are never FK targets.
+  Model registry platform/tenant variants use full parent keys; child references
+  use two nullable scope-specific FKs and a PROPOSED exactly-one CHECK.
+  This diagram is a logical subset.
+end note
+@enduml

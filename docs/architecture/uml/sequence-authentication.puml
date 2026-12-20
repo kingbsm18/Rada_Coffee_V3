@@ -1,0 +1,28 @@
+@startuml
+title Sequence — Human Authentication and Scoped Authorization (PROPOSED)
+actor User
+participant "Next.js Web" as Web
+participant "FastAPI Auth Adapter" as API
+participant "Identity Use Case" as Identity
+database "Identity Store" as DB
+participant "Authorization Policy" as Policy
+participant "Business Use Case" as UseCase
+User -> Web : submit credentials / MFA
+Web -> API : session request
+API -> Identity : authenticate
+Identity -> DB : verify password hash and MFA state
+DB --> Identity : credential state
+Identity --> API : principal/session result
+API --> Web : safe session result
+Web -> API : scoped operation
+API -> Policy : authorize principal + action + scope
+Policy --> API : allow / deny
+API -> UseCase : execute authorized command
+UseCase --> API : result
+API --> Web : typed DTO or safe error
+note over Web,Policy
+  Cookie/token and CSRF mechanics are UNRESOLVED.
+  Tenant/site scope derives from authenticated grants, never body alone.
+  Every protected operation is authorized server-side.
+end note
+@enduml

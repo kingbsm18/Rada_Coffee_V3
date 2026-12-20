@@ -5,7 +5,7 @@ package "Inbound adapters" {
   component "FastAPI Business API" as Business
   component "FastAPI Control API" as Control
   component "Device API" as Device
-  component "POS webhook / polling adapter" as PosAdapter
+  component "POS provider adapter" as PosAdapter
 }
 package "Application and domain" {
   component "AuthZ and tenancy" as Auth
@@ -45,4 +45,5 @@ Notify --> Channel
 Outbox --> Notify
 Outbox --> Recon
 note right of Recon : Matching, classification,\nfinancial estimate remain Cloud-owned
+note right of PosAdapter : Webhook/polling orchestration is\nPROPOSED (P20–P25)
 @enduml
