@@ -1,0 +1,15 @@
+{
+  "schema_version": "rada.cv.events/v1",
+  "event_id": "6e8e2f9b-7a3e-4ae1-8f3e-6dd68ae11d84",
+  "event_type": "HANDOVER_DETECTED",
+  "tenant_id": "8a6bdf3e-938c-4664-b59a-95ec100230df",
+  "establishment_id": "f0439861-e0ee-4abf-9a45-77b1d00e55d8",
+  "box_id": "6422f933-d469-4d1b-a8fa-5863130bf86d",
+  "camera_id": "e6b37089-caa6-4702-8a0a-43b02c75f6a0",
+  "cv_class": "espresso",
+  "confidence": 0.9231,
+  "quantity": 1,
+  "detected_at": "2026-12-17T10:14:05.221Z",
+  "model_version": "model-version-id",
+  "evidence": "snapshot-reference"
+}
