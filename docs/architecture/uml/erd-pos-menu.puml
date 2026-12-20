@@ -1,0 +1,49 @@
+@startuml
+title Candidate ERD — POS and Menu (PROPOSED)
+hide methods
+skinparam linetype ortho
+entity tenant { * id : uuid <<PK>> }
+entity establishment { * id : uuid <<PK>> tenant_id : uuid <<FK,NOT NULL>> }
+entity pos_integration { * id : uuid <<PK>> tenant_id : uuid <<FK,NOT NULL>> establishment_id : uuid <<FK,NOT NULL>> secret_ref : text }
+entity pos_sync_state { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> integration_id : uuid <<FK>> cursor : text }
+entity commercial_category { * id : uuid <<PK>> tenant_id : uuid <<nullable>> parent_keys : UNIQUE(id); UNIQUE(tenant_id,id) <<PROPOSED, full>> code : text <<scoped business UQ, PROPOSED>> }
+entity menu_product { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> platform_category_id : uuid <<nullable FK>> tenant_category_id : uuid <<nullable composite FK>> category_ref_check : exactly one or neither <<PROPOSED>> active : boolean }
+entity pos_product_ref { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> integration_id : uuid <<FK>> external_id : text <<partial UQ per integration>> menu_product_id : uuid <<FK, nullable>> }
+entity cv_class_mapping { * id : uuid <<PK>> tenant_id : uuid <<FK,NOT NULL>> establishment_id : uuid <<nullable FK>> platform_model_version_id : uuid <<nullable FK>> tenant_model_version_id : uuid <<nullable composite FK>> platform_category_id : uuid <<nullable FK>> tenant_category_id : uuid <<nullable composite FK>> scoped_ref_checks : optional model pair zero-or-one; required category pair exactly-one <<PROPOSED>> cv_class : text }
+entity menu_composition { * id : uuid <<PK>> tenant_id : uuid <<FK,NOT NULL>> establishment_id : uuid <<FK,NOT NULL>> parent_product_id : uuid <<FK>> component_product_id : uuid <<nullable FK>> platform_component_category_id : uuid <<nullable FK>> tenant_component_category_id : uuid <<nullable composite FK>> component_check : exactly one branch <<PROPOSED>> quantity : numeric }
+entity pos_ticket { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> integration_id : uuid <<FK>> provider_ticket_id : text provider_revision : text <<nullable>> source_created_at : timestamptz received_at : timestamptz }
+entity pos_ticket_line { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> ticket_id : uuid <<FK>> provider_line_id : text <<nullable>> provider_revision : text <<nullable>> quantity : numeric unit_price : numeric currency : char(3) line_status : text }
+entity pos_adjustment { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> ticket_line_id : uuid <<FK>> provider_adjustment_id : text <<nullable>> kind : text amount : numeric }
+tenant ||--o{ establishment
+establishment ||--o{ pos_integration
+pos_integration ||--o| pos_sync_state
+establishment ||--o{ menu_product
+commercial_category o|--o{ menu_product : platform or tenant scoped FK pair
+pos_integration ||--o{ pos_product_ref
+menu_product o|--o{ pos_product_ref
+establishment ||--o{ cv_class_mapping
+commercial_category ||--o{ cv_class_mapping : platform or tenant scoped FK pair
+establishment ||--o{ menu_composition
+menu_product ||--o{ menu_composition : parent
+menu_product o|--o{ menu_composition : component product
+commercial_category o|--o{ menu_composition : platform or tenant scoped FK pair
+pos_integration ||--o{ pos_ticket
+pos_ticket ||--|{ pos_ticket_line
+pos_ticket_line ||--o{ pos_adjustment
+note bottom
+  Composition component must reference exactly one product or category;
+  this is a proposed structural validation, not a business-rule addition.
+  POS normalized schema is P21 PROPOSED; refund/void allocation remains unresolved.
+  CV mapping scope/inheritance and composition units remain unresolved.
+  Tenant/establishment rows use composite tenant-consistent FKs and RLS (PROPOSED).
+  Tenant/establishment entities expose full UNIQUE(tenant_id,id) keys and,
+  where site-child references need them, full UNIQUE(tenant_id,establishment_id,id).
+  Scope-specific category/model child references use separate nullable FKs and
+  PROPOSED CHECK constraints; partial indexes are business uniqueness only.
+  Tenant-scoped rows retain a separate tenant-only FK when a nullable composite
+  reference is present; platform/tenant branch scope checks are PROPOSED.
+  Nullable provider IDs use candidate partial unique indexes when present. A
+  missing line ID/revision has explicit NULL semantics; provider revision and
+  update behavior remain unresolved under P21.
+end note
+@enduml

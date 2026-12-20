@@ -1,0 +1,49 @@
+@startuml
+title RADA Coffee V3 — Identity and Organization ERD (PROPOSED)
+hide methods
+entity User { * id : UUID <<PK>>
+  email : citext <<UQ>>
+  status : text }
+entity Credential { * user_id : UUID <<PK,FK>>
+  password_hash : text
+  changed_at : timestamptz }
+entity Session { * id : UUID <<PK>>
+  user_id : UUID <<FK>>
+  expires_at : timestamptz }
+entity Role { * role_code : text <<PK>> }
+entity Membership { * id : UUID <<PK>>
+  tenant_id : UUID <<FK,NOT NULL>>
+  user_id : UUID <<FK>>
+  role_code : text <<FK>> }
+entity Tenant { * tenant_id : UUID <<PK>>
+  status : text }
+entity Establishment { * id : UUID <<PK>>
+  tenant_id : UUID <<FK,NOT NULL>>
+  operational_status : text }
+entity MembershipSite { * tenant_id : UUID <<PK,FK>>
+  * membership_id : UUID <<PK,FK>>
+  * establishment_id : UUID <<PK,FK>>
+  }
+entity SupportGrant { * id : UUID <<PK>>
+  tenant_id : UUID <<FK,NOT NULL>>
+  grantee_id : UUID <<FK>>
+  expires_at : timestamptz }
+User ||--o| Credential
+User ||--o{ Session
+User ||--o{ Membership
+Role ||--o{ Membership
+Tenant ||--o{ Membership
+Tenant ||--|{ Establishment
+Membership ||--o{ MembershipSite
+Establishment ||--o{ MembershipSite
+User ||--o{ SupportGrant
+Tenant ||--o{ SupportGrant
+note bottom
+  Tenant and establishment status are separate (R23.1). MFA is required for
+  MVP roles; session/MFA implementation is UNRESOLVED. Support grants are a
+  candidate entity, not an approved workflow. RLS does not replace authorization.
+  Tenant rows carry tenant_id and composite tenant-consistent FKs; establishment
+  rows additionally carry establishment_id. Platform identity/reference rows
+  have restricted access and no tenant RLS. Tenant/establishment RLS is PROPOSED.
+end note
+@enduml

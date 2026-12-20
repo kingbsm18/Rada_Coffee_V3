@@ -9,13 +9,13 @@ interface PosIntegration {
   +sync(integration, cursor): PosSyncResult
 }
 interface CvEventIngestion {
-  +ingest_batch(device, events, batch_id): IngestReceipt
+  +ingest_batch(device, events, batch_id?): IngestReceipt
 }
 interface Reconciliation {
   +reconcile(site, service_date, through, reason): ReconciliationRun
 }
 interface Configuration {
-  +get_device_config(device, known_version): ConfigSnapshot
+  +get_device_config(box_id, known_version): ConfigSnapshot
   +update(actor, change): ConfigSnapshot
 }
 class FastApiAuthAdapter
@@ -24,7 +24,21 @@ class CvIngestionService
 class CloudReconciliationService
 class VersionedConfigurationService
 class PosLine
-class CvEventDto
+class CvEventDto {
+  schema_version : string
+  event_id : UUID
+  event_type : HANDOVER_DETECTED
+  tenant_id : UUID
+  establishment_id : UUID
+  box_id : UUID
+  camera_id : UUID
+  cv_class : string
+  confidence : number [0..1]
+  quantity : integer >=1
+  detected_at : UTC ISO 8601
+  model_version : string
+  evidence : string [optional]
+}
 class ReconciliationCase
 Authz <|.. FastApiAuthAdapter
 PosIntegration <|.. ProviderConnector
@@ -36,5 +50,5 @@ CvIngestionService ..> CvEventDto : validates
 CloudReconciliationService ..> PosLine : matches
 CloudReconciliationService ..> CvEventDto : consumes observations
 CloudReconciliationService --> ReconciliationCase : creates / updates
-note bottom : PROPOSED ports. DTOs are transport/domain values;\nnot every class is an interface.
+note bottom : PROPOSED ports; batch_id and envelope layout are PROPOSED.\nDTOs are transport/domain values; not every class is an interface.
 @enduml

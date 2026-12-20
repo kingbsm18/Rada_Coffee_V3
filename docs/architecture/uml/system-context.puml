@@ -13,7 +13,11 @@ database "Tenant and event data" as DB
 Manager --> Web : HTTPS
 SuperAdmin --> Web : HTTPS
 Web --> Cloud : Business / Control API
-POS --> Cloud : Connector sync / webhooks
+POS --> Cloud : POS data through Cloud connector
 Edge --> Cloud : Authenticated HTTPS\nconfig, events, health, commands
 Cloud --> DB
+note right of Cloud
+  Provider sync mechanism is connector-specific.
+  Webhook/polling details in TD19–TD30 are PROPOSED.
+end note
 @enduml

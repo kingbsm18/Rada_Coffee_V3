@@ -1,0 +1,66 @@
+@startuml
+title RADA Coffee V3 — Logical Data Model Overview (PROPOSED)
+hide methods
+skinparam linetype ortho
+entity "org.tenant" as Tenant { * tenant_id : UUID <<PK>> }
+entity "org.establishment" as Site { * id : UUID <<PK>>
+  tenant_id : UUID <<FK, NOT NULL>> }
+entity "device.edge_box" as Box { * id : UUID <<PK>>
+  tenant_id : UUID <<FK, NOT NULL>>
+  establishment_id : UUID <<FK, NOT NULL>> }
+entity "device.camera" as Camera { * id : UUID <<PK>>
+  tenant_id : UUID <<FK, NOT NULL>>
+  establishment_id : UUID <<FK, NOT NULL>>
+  box_id : UUID <<FK, NOT NULL>> }
+entity "catalog.pos_integration" as Integration { * id : UUID <<PK>>
+  tenant_id : UUID <<FK, NOT NULL>>
+  establishment_id : UUID <<FK, NOT NULL>> }
+entity "source.pos_ticket" as Pos { * id : UUID <<PK>>
+  tenant_id : UUID <<FK, NOT NULL>>
+  establishment_id : UUID <<FK, NOT NULL>>
+  integration_id : UUID <<FK, NOT NULL>>
+  source_created_at : timestamptz
+  received_at : timestamptz }
+entity "source.cv_observation" as Cv { * id : UUID <<PK>>
+  schema_version : text
+  event_id : UUID
+  event_type : HANDOVER_DETECTED
+  tenant_id : UUID <<FK, NOT NULL>>
+  establishment_id : UUID <<FK, NOT NULL>>
+  box_id : UUID <<FK, NOT NULL>>
+  camera_id : UUID <<FK, NOT NULL>>
+  cv_class : text
+  confidence : number 0..1
+  quantity : integer >=1
+  detected_at : timestamptz UTC
+  model_version : text
+  evidence : text <<optional>>
+  received_at : timestamptz <<Cloud metadata>> }
+entity "recon.run" as Run { * id : UUID <<PK>>
+  tenant_id : UUID <<FK, NOT NULL>>
+  establishment_id : UUID <<FK, NOT NULL>> }
+entity "recon.case" as Case { * id : UUID <<PK>>
+  tenant_id : UUID <<FK, NOT NULL>>
+  establishment_id : UUID <<FK, NOT NULL>>
+  reconciliation_status : text
+  anomaly_type : text <<nullable>>
+  amount : numeric <<nullable>> }
+Tenant ||--|{ Site : owns
+Site ||--o{ Box : assigned
+Box ||--o{ Camera : serves
+Site ||--o{ Integration : configures
+Integration ||--o{ Pos : imports
+Camera ||--o{ Cv : observes
+Box ||--o{ Cv : authenticates
+Site ||--o{ Run : scopes
+Run ||--o{ Case : produces
+Pos }o..o{ Case : candidate evidence
+Cv }o..o{ Case : candidate evidence
+note bottom
+  TD17 fields are shown; category is absent and mapped by Cloud. batch_id,
+  configuration_version, and envelope layout are PROPOSED and excluded from
+  the event. Tenant/establishment RLS and composite FKs are PROPOSED.
+  Candidate match/allocation cardinality and physical table split remain
+  PROPOSED or UNRESOLVED as identified in the master data dictionary.
+end note
+@enduml
