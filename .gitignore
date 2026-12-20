@@ -5,6 +5,9 @@ dist/
 build/
 target/
 __pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
 *.py[cod]
 .venv/
 venv/
@@ -12,8 +15,14 @@ venv/
 # Local environment and runtime data
 .env
 .env.*.local
+.env*
+!.env.example
 *.sqlite
 *.sqlite3
+*.pt
+*.onnx
+*.engine
+*.mp4
 
 # Editor and operating system files
 .DS_Store
