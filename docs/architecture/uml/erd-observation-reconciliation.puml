@@ -1,0 +1,51 @@
+@startuml
+title Candidate ERD — Observations and Reconciliation (PROPOSED)
+hide methods
+skinparam linetype ortho
+entity org_establishment { * id : uuid <<PK>> tenant_id : uuid <<FK>> }
+entity device_edge_box { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> }
+entity device_camera { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> box_id : uuid <<FK>> }
+entity source_cv_observation { * id : uuid <<PK>>
+  tenant_id : uuid <<FK, NOT NULL>>
+  establishment_id : uuid <<FK, NOT NULL>>
+  box_id : uuid <<FK, NOT NULL>>
+  camera_id : uuid <<FK, NOT NULL>>
+  schema_version : text
+  event_id : uuid <<UQ with tenant_id, box_id>>
+  event_type : HANDOVER_DETECTED
+  cv_class : text
+  confidence : number <<0..1>>
+  quantity : integer <<>=1>>
+  detected_at : timestamptz <<UTC>>
+  model_version : text
+  evidence : text <<optional>>
+  received_at : timestamptz <<Cloud metadata>> }
+entity source_evidence_reference { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> object_ref : text }
+entity recon_run { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> source_snapshot : jsonb tenant_config_version_id : uuid <<nullable FK>> establishment_config_version_id : uuid <<nullable composite FK>> config_scope_check : exactly one <<PROPOSED>> }
+entity recon_case { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> reconciliation_status : text anomaly_type : text <<nullable>> amount : numeric <<nullable>> }
+entity recon_candidate_match { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> run_id : uuid <<FK>> pos_line_id : uuid <<nullable FK>> observation_id : uuid <<nullable FK>> }
+entity recon_allocation { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> run_id : uuid <<FK>> pos_line_id : uuid <<FK>> observation_id : uuid <<FK>> quantity : numeric }
+entity recon_case_evidence { * tenant_id : uuid <<PK, FK>> * establishment_id : uuid <<PK, FK>> * case_id : uuid <<PK, FK>> * evidence_reference_id : uuid <<PK, FK>> relationship : text }
+entity recon_review_record { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> case_id : uuid <<FK>> actor_user_id : uuid <<FK>> action : text }
+org_establishment ||--o{ device_edge_box
+device_edge_box ||--o{ device_camera
+org_establishment ||--o{ source_cv_observation
+device_edge_box ||--o{ source_cv_observation
+device_camera ||--o{ source_cv_observation
+source_cv_observation ||--o{ source_evidence_reference
+org_establishment ||--o{ recon_run
+recon_run ||--o{ recon_case : candidate output
+recon_run ||..o{ recon_candidate_match : unresolved
+recon_candidate_match }o..o{ source_cv_observation : unresolved
+recon_run ||..o{ recon_allocation : unresolved
+recon_allocation }o..|| source_cv_observation : allocation semantics unresolved
+recon_case ||--o{ recon_case_evidence
+recon_case ||--o{ recon_review_record
+note bottom
+  Candidate/allocations are not implementation-ready: F03–F08 and F15.
+  Review history is separate from reconciliation/anomaly status. CV is
+  evidence, not a sale record or misconduct proof. TD17 fields only: no
+  commercial category, batch_id, configuration_version, or envelope fields.
+  Tenant/site RLS and composite FKs are PROPOSED.
+end note
+@enduml

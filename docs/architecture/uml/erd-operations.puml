@@ -1,0 +1,44 @@
+@startuml
+title Candidate ERD — Platform Operations (PROPOSED)
+hide methods
+skinparam linetype ortho
+entity tenant { * id : uuid <<PK>> }
+entity establishment { * id : uuid <<PK>> tenant_id : uuid <<FK>> }
+entity edge_box { * id : uuid <<PK>> tenant_id : uuid <<FK>> }
+entity audit_event { * id : uuid <<PK>> tenant_id : uuid <<FK, nullable>> establishment_id : uuid <<FK, nullable>> actor_kind : text action : text occurred_at : timestamptz }
+entity notification { * id : uuid <<PK>> tenant_id : uuid <<FK,NOT NULL>> establishment_id : uuid <<FK,NOT NULL>> source_case_id : uuid <<FK,NOT NULL>> }
+entity notification_delivery { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> notification_id : uuid <<FK>> channel : text status : text }
+entity sync_delivery { * id : uuid <<PK>> tenant_id : uuid <<FK>> establishment_id : uuid <<FK>> box_id : uuid <<FK>> batch_id : uuid <<nullable,PROPOSED>> event_id : uuid received_at : timestamptz disposition : text }
+entity background_job { * id : uuid <<PK>> tenant_id : uuid <<nullable>> establishment_id : uuid <<nullable>> job_type : text idempotency_key : text status : text }
+entity operational_error { * id : uuid <<PK>> tenant_id : uuid <<FK, nullable>> establishment_id : uuid <<FK, nullable>> box_id : uuid <<FK, nullable>> component : text code : text occurred_at : timestamptz }
+entity feature_flag { * id : uuid <<PK>> flag_key : text <<platform,PROPOSED>> }
+entity entitlement { * id : uuid <<PK>> tenant_id : uuid <<FK,NOT NULL>> establishment_id : uuid <<FK,nullable>> feature_flag_id : uuid <<FK>> state : text }
+entity platform_release { * id : uuid <<PK>> component : text version : text <<platform,PROPOSED>> }
+entity release_artifact { * id : uuid <<PK>> release_id : uuid <<FK>> version : text checksum : text signature_ref : text }
+entity release_rollout { * id : uuid <<PK>> release_id : uuid <<FK>> targets : text stages : text status : text paused : boolean }
+entity compatibility_entry { * id : uuid <<PK>> contract_version : text runtime_version : text <<platform,PROPOSED>> }
+tenant ||--o{ establishment
+tenant o|--o{ audit_event
+establishment o|--o{ audit_event
+tenant ||--o{ notification
+establishment ||--o{ notification
+notification ||--o{ notification_delivery
+edge_box ||--o{ sync_delivery
+tenant o|--o{ operational_error
+feature_flag ||--o{ entitlement
+platform_release ||--o{ release_artifact
+platform_release ||--o{ release_rollout
+note bottom
+  Worker job table is optional and mechanism is not approved here.
+  Audit is append-only; notifications do not own finding status.
+  Tenant-null records are platform-wide and require privileged audit policy.
+  Tenant/site-owned operation rows use tenant-consistent composite FKs and RLS
+  (PROPOSED). Nullable tenant/site scope means platform/tenant-wide only where
+  explicitly allowed; sync batch_id and envelope are PROPOSED. Establishment
+  cannot be set without tenant; box_id requires both and references edge_box.
+  P28 additions are PROPOSED. Feature flag, release, artifact, rollout,
+  and compatibility records are platform-scoped; entitlement is tenant or
+  establishment scoped. Existing audit_event is reused. Signing scheme is
+  UNRESOLVED; diagram fields are illustrative, not approved payloads.
+end note
+@enduml

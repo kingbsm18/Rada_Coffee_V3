@@ -12,13 +12,14 @@ Local --> Pub : committed
 Pub -> Sync : wake
 Sync -> Local : load pending stable IDs
 Local --> Sync : batch
-Sync -> API : POST versioned event batch
-API -> Ingest : authenticate, validate and deduplicate
+Sync -> API : POST /api/edge/v1/events (TD12)
+API -> Ingest : authenticate; validate TD17 event; deduplicate
 Ingest -> Store : append accepted events
 Store --> Ingest : commit
-Ingest --> API : accepted / duplicate / rejected IDs
+Ingest --> API : per-event accepted / duplicate / rejected
 API --> Sync : receipt
 Sync -> Local : mark only accepted/duplicate IDs
 Ingest -> Recon : enqueue eligible site window
 note over Pub,Sync : On timeout, retain rows and retry the same IDs.
+note right of API : batch_id and envelope layout are PROPOSED.
 @enduml

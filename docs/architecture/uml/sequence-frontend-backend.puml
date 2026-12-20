@@ -1,0 +1,26 @@
+@startuml
+title Sequence — Frontend and Cloud API (PROPOSED)
+actor Manager
+participant "Next.js feature" as UI
+participant "Typed API client" as Client
+participant "FastAPI Business API" as API
+participant "AuthZ / tenant scope" as Auth
+participant "Application use case" as App
+database "PostgreSQL" as DB
+Manager -> UI : request assigned-site cases
+UI -> Client : typed query + filters
+Client -> API : HTTPS request + session + request ID
+API -> Auth : authenticate and authorize site scope
+Auth --> API : scoped principal
+API -> App : query cases
+App -> DB : tenant/site-scoped read
+DB --> App : result page
+App --> API : response DTO
+API --> Client : JSON + request ID
+Client --> UI : decoded typed result
+UI --> Manager : render cases
+note over Client,API
+  Route, session storage, pagination bounds and error codes are PROPOSED.
+  UI state is not authorization truth or a financial calculation.
+end note
+@enduml
