@@ -10,9 +10,9 @@ from typing import Annotated
 import httpx
 import pytest
 from fastapi import Body, FastAPI
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError
 
-from rada_cloud.config import Settings
+from rada_cloud.config import Settings, psycopg_database_url
 from rada_cloud.errors import AppError
 from rada_cloud.main import create_app
 
@@ -46,6 +46,7 @@ def test_app_factory_and_health() -> None:
 def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RADA_ENV", raising=False)
     monkeypatch.delenv("RADA_LOG_LEVEL", raising=False)
+    monkeypatch.setenv("RADA_DATABASE_URL", "postgresql+psycopg://user:pass@localhost/db")
     settings = Settings(_env_file=None)
     assert settings.environment == "local"
     assert settings.log_level == "INFO"
@@ -54,9 +55,35 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_settings_valid_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RADA_ENV", "production")
     monkeypatch.setenv("RADA_LOG_LEVEL", "WARNING")
+    monkeypatch.setenv("RADA_DATABASE_URL", "postgresql+psycopg://user:pass@localhost/db")
     settings = Settings(_env_file=None)
     assert settings.environment == "production"
     assert settings.log_level == "WARNING"
+
+
+def test_database_url_is_secret_and_requires_postgresql_scheme(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RADA_ENV", "local")
+    monkeypatch.setenv("RADA_DATABASE_URL", "postgresql+psycopg://user:private@localhost/db")
+    settings = Settings(_env_file=None)
+    assert "private" not in repr(settings)
+
+    monkeypatch.setenv("RADA_DATABASE_URL", "sqlite:///not-allowed.db")
+    with pytest.raises(ValidationError, match="must use PostgreSQL"):
+        Settings(_env_file=None)
+
+    assert (
+        psycopg_database_url(SecretStr("postgresql://user:pass@localhost/db"))
+        == "postgresql+psycopg://user:pass@localhost/db"
+    )
+
+
+def test_database_url_required_outside_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RADA_ENV", "production")
+    monkeypatch.delenv("RADA_DATABASE_URL", raising=False)
+    with pytest.raises(ValidationError, match="RADA_DATABASE_URL is required"):
+        Settings(_env_file=None)
 
 
 @pytest.mark.parametrize(("name", "value"), [("RADA_ENV", "staging"), ("RADA_LOG_LEVEL", "TRACE")])
