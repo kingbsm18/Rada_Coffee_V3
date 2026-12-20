@@ -162,7 +162,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ValidationError:
             raise RuntimeError(
                 "Invalid RADA settings. RADA_ENV must be local, test, or production; "
-                "RADA_LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL."
+                "RADA_LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL; "
+                "RADA_DATABASE_URL must use a PostgreSQL psycopg URL and is required outside tests."
             ) from None
     else:
         app_settings = settings
