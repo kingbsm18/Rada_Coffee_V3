@@ -12,7 +12,7 @@ import pytest
 from fastapi import Body, FastAPI
 from pydantic import BaseModel, SecretStr, ValidationError
 
-from rada_cloud.config import Settings, psycopg_database_url
+from rada_cloud.config import MigrationSettings, Settings, psycopg_database_url
 from rada_cloud.errors import AppError
 from rada_cloud.main import create_app
 
@@ -84,6 +84,20 @@ def test_database_url_required_outside_test(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.delenv("RADA_DATABASE_URL", raising=False)
     with pytest.raises(ValidationError, match="RADA_DATABASE_URL is required"):
         Settings(_env_file=None)
+
+
+def test_migration_settings_are_separate_and_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "RADA_MIGRATION_DATABASE_URL", "postgresql+psycopg://user:migrate@localhost/db"
+    )
+    migration_settings = MigrationSettings(_env_file=None)
+    runtime_settings = Settings(environment="test", _env_file=None)
+    assert "migrate" not in repr(migration_settings)
+    assert not hasattr(runtime_settings, "migration_database_url")
+
+    monkeypatch.setenv("RADA_MIGRATION_DATABASE_URL", "sqlite:///not-allowed.db")
+    with pytest.raises(ValidationError, match="RADA_MIGRATION_DATABASE_URL must use PostgreSQL"):
+        MigrationSettings(_env_file=None)
 
 
 @pytest.mark.parametrize(("name", "value"), [("RADA_ENV", "staging"), ("RADA_LOG_LEVEL", "TRACE")])

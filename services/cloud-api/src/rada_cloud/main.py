@@ -21,6 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rada_cloud.config import Settings
+from rada_cloud.db.session import make_engine, verify_runtime_role
 from rada_cloud.errors import (
     AppError,
     app_error_handler,
@@ -168,13 +169,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     else:
         app_settings = settings
 
+    runtime_engine = make_engine(app_settings) if app_settings.database_url is not None else None
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
         configure_logging(app_settings.log_level)
-        yield
+        try:
+            if app_settings.environment not in {"test", "local"}:
+                if runtime_engine is None:
+                    raise RuntimeError("RADA_DATABASE_URL is required for the production runtime")
+                verify_runtime_role(runtime_engine)
+            yield
+        finally:
+            if runtime_engine is not None:
+                runtime_engine.dispose()
 
     app = FastAPI(title="RADA Coffee Cloud API", lifespan=lifespan)
     app.state.settings = app_settings
+    app.state.database_engine = runtime_engine
     app.add_middleware(RequestIdMiddleware)
     app.add_exception_handler(AppError, app_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)

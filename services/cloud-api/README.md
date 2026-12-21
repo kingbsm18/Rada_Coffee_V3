@@ -18,9 +18,10 @@ Copy `.env.example` to `.env` when local overrides are useful. The service reads
 |---|---|---|
 | `RADA_ENV` | `local`, `test`, `production` | `local` |
 | `RADA_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | `INFO` |
-| `RADA_DATABASE_URL` | `postgresql+psycopg://...` or `postgresql://...` | Required outside tests |
+| `RADA_DATABASE_URL` | Runtime role URL: `postgresql+psycopg://...` or `postgresql://...` | Required outside tests |
+| `RADA_MIGRATION_DATABASE_URL` | Migration role URL for Alembic only | Required by Alembic |
 
-Invalid values fail during settings validation. The database URL is held as a Pydantic `SecretStr`, its scheme is checked, and it is never logged. `RADA_ENV=test` allows settings-only tests to omit it; database tests require `RADA_TEST_DATABASE_URL` explicitly.
+Both URLs are Pydantic `SecretStr` values and are never logged. The application engine reads only `RADA_DATABASE_URL`; it ignores migration credentials. Alembic reads only `RADA_MIGRATION_DATABASE_URL`. Both schemes are checked and generic `postgresql://` URLs are normalized to psycopg 3. `RADA_ENV=test` allows settings-only tests to omit the runtime URL; database tests require `RADA_TEST_DATABASE_URL` explicitly.
 
 ## Provisional schema decisions
 
@@ -29,12 +30,12 @@ Invalid values fail during settings validation. The database URL is held as a Py
 - `org.tenant.tenant_id` is the root primary key. `org.establishment` has UUID `id` primary key, a required tenant foreign key, and the full `UNIQUE (tenant_id, id)` parent key.
 - Migration 0001 creates the seven namespaces listed in technical design §3.1 (`identity`, `org`, `device`, `catalog`, `source`, `recon`, `ops`). Only the two requested `org` entities have tables/models; proposed §4.7 `control` and `release` schemas are not initialized.
 - PostgreSQL 16 is the supported baseline because later schema work may use `NULLS NOT DISTINCT`; these initial tables have no nullable unique constraints.
-- The runtime role is provisioned separately from the migration role. The migration role owns the schema and tables. The runtime role must not be a superuser, table owner, or have `BYPASSRLS`; grant it schema `USAGE` and only required table DML. Migration credentials must not be used by the application.
+- The runtime role is provisioned separately from the migration role. The migration role owns the schema and tables. Outside `RADA_ENV=test/local`, startup checks that the connected runtime role is not a superuser, has no `BYPASSRLS`, and does not own `org.tenant`. Migration credentials must not be used by the application.
 - RLS is enabled and forced on both tenant-owned tables. `tenant_transaction` sets transaction-local `app.tenant_id` with bound `set_config` arguments; missing context exposes no rows.
 
 ## Database setup and migrations
 
-Export credentials before starting Compose; the Compose file has no credential defaults:
+Run setup in this order from `services/cloud-api`. Export credentials before starting Compose; the Compose file has no credential defaults. The Compose PostgreSQL user is the migration role and owns schema/table creation:
 
 ```bash
 export RADA_PG_DATABASE=rada_coffee
@@ -42,11 +43,19 @@ export RADA_PG_MIGRATION_USER=rada_migration
 export RADA_PG_MIGRATION_PASSWORD='local-only-password'
 docker compose -f ../../infrastructure/docker/compose.yml up -d
 export RADA_ENV=local
-export RADA_DATABASE_URL='postgresql+psycopg://rada_migration:local-only-password@127.0.0.1:5432/rada_coffee'
+export RADA_MIGRATION_DATABASE_URL='postgresql+psycopg://rada_migration:local-only-password@127.0.0.1:5432/rada_coffee'
 alembic upgrade head
+export RADA_PG_RUNTIME_USER=rada_runtime
+export RADA_PG_RUNTIME_PASSWORD='separate-local-runtime-password'
+psql "$RADA_MIGRATION_DATABASE_URL" \
+  -v migration_role="$RADA_PG_MIGRATION_USER" \
+  -v runtime_role="$RADA_PG_RUNTIME_USER" \
+  -v runtime_password="$RADA_PG_RUNTIME_PASSWORD" \
+  -f ../../infrastructure/scripts/create-runtime-role.sql
+export RADA_DATABASE_URL="postgresql+psycopg://$RADA_PG_RUNTIME_USER:$RADA_PG_RUNTIME_PASSWORD@127.0.0.1:5432/$RADA_PG_DATABASE"
 ```
 
-Provision the runtime role separately, then grant schema `USAGE` and required table privileges. It must not own tables or receive `BYPASSRLS`. Request handlers must never use migration credentials. Use `tenant_transaction(session, tenant_uuid)` for every tenant-scoped unit of work.
+The SQL script creates a login role with no superuser, database-creation, role-creation, or RLS-bypass privileges. It grants schema `USAGE`, current organization-table DML, and future-table DML through migration-role default privileges; it does not grant `TRUNCATE` or DDL. Request handlers use only the runtime URL. Use `tenant_transaction(session, tenant_uuid)` or `tenant_session(engine, tenant_uuid)` for each tenant-scoped unit of work.
 
 ## Database tests
 
@@ -57,7 +66,7 @@ export RADA_TEST_DATABASE_URL='postgresql+psycopg://postgres:password@127.0.0.1:
 RADA_ENV=test pytest -q
 ```
 
-For direct lifecycle validation, set `RADA_DATABASE_URL` to a disposable migration-role URL and run `alembic downgrade base` followed by `alembic upgrade head`.
+For direct lifecycle validation, set `RADA_MIGRATION_DATABASE_URL` to a disposable migration-role URL and run `alembic downgrade base` followed by `alembic upgrade head`.
 
 ## Run
 
