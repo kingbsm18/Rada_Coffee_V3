@@ -37,6 +37,26 @@ class Settings(BaseSettings):
         return self
 
 
+class MigrationSettings(BaseSettings):
+    """Alembic-only settings, separate from application runtime credentials."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="RADA_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    migration_database_url: SecretStr = Field(validation_alias="RADA_MIGRATION_DATABASE_URL")
+
+    @model_validator(mode="after")
+    def validate_migration_database_url(self) -> "MigrationSettings":
+        scheme = urlsplit(self.migration_database_url.get_secret_value()).scheme
+        if scheme not in {"postgresql", "postgresql+psycopg"}:
+            raise ValueError("RADA_MIGRATION_DATABASE_URL must use PostgreSQL with psycopg")
+        return self
+
+
 def psycopg_database_url(database_url: SecretStr) -> str:
     """Normalize PostgreSQL's generic URL scheme to the installed psycopg 3 driver."""
     value = database_url.get_secret_value()
