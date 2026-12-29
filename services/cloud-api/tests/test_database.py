@@ -6,6 +6,8 @@ from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
+import httpx
+from argon2 import PasswordHasher
 from alembic import command
 from alembic.config import Config
 from pydantic import SecretStr
@@ -66,6 +68,12 @@ def postgres() -> Iterator[tuple[Engine, Engine, str]]:
         connection.execute(
             text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA org TO "{role}"')
         )
+        connection.execute(
+            text(
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA identity TO "{role}"'
+            )
+        )
+        connection.execute(text(f'GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA ops TO "{role}"'))
 
     app_url = make_url(normalized_url).set(username=role, password=password)
     app_engine = create_engine(app_url, pool_size=1, max_overflow=0)
@@ -279,3 +287,93 @@ def test_tenant_transaction_rejects_used_session(postgres) -> None:
 
     with tenant_session(app_engine, tenant_id) as session:
         assert session.scalar(text("SELECT count(*) FROM org.tenant")) == 0
+
+
+def test_membership_rls_and_audience_bound_login(postgres) -> None:
+    """Business sessions authenticate only on Business routes; membership is tenant isolated."""
+    admin_engine, app_engine, _ = postgres
+    tenant_a, tenant_b, user_id, membership_id = uuid4(), uuid4(), uuid4(), uuid4()
+    with admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO org.tenant (tenant_id,name,status) VALUES (:a,'A','ACTIVE'),(:b,'B','ACTIVE')"
+            ),
+            {"a": tenant_a, "b": tenant_b},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO identity.\"user\" (id,email,display_name,status) VALUES (:id,'manager@example.test','Manager','ACTIVE')"
+            ),
+            {"id": user_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO identity.password_credential (id,user_id,password_hash) VALUES (:id,:user,:hash)"
+            ),
+            {
+                "id": uuid4(),
+                "user": user_id,
+                "hash": PasswordHasher().hash("correct horse battery staple"),
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO org.membership (id,tenant_id,user_id,role_code,status) VALUES (:id,:tenant,:user,'MANAGER','ACTIVE')"
+            ),
+            {"id": membership_id, "tenant": tenant_a, "user": user_id},
+        )
+
+    with app_engine.begin() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM org.membership")) == 0
+        connection.execute(
+            text("SELECT set_config('app.tenant_id', :tenant, true)"), {"tenant": str(tenant_b)}
+        )
+        assert connection.scalar(text("SELECT count(*) FROM org.membership")) == 0
+    with tenant_session(app_engine, tenant_a) as session:
+        assert session.scalar(text("SELECT count(*) FROM org.membership")) == 1
+
+    app = create_app(
+        Settings(
+            environment="production",
+            database_url=SecretStr(app_engine.url.render_as_string(hide_password=False)),
+            _env_file=None,
+        )
+    )
+
+    async def exercise() -> None:
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="https://testserver"
+            ) as client:
+                login = await client.post(
+                    "/api/v1/business/auth/login",
+                    json={
+                        "email": "manager@example.test",
+                        "password": "correct horse battery staple",
+                        "tenant_id": str(tenant_a),
+                    },
+                )
+                assert login.status_code == 200
+                assert "rada_business" in client.cookies
+                assert "rada_control" not in client.cookies
+                assert (await client.get("/api/v1/business/auth/me")).status_code == 200
+                assert (await client.get("/api/v1/control/auth/me")).status_code == 401
+                csrf = client.cookies.get("rada_business_csrf")
+                assert csrf
+                assert (await client.post("/api/v1/business/auth/logout")).status_code == 403
+                assert (
+                    await client.post(
+                        "/api/v1/business/auth/logout", headers={"x-csrf-token": csrf}
+                    )
+                ).status_code == 204
+                assert (await client.get("/api/v1/business/auth/me")).status_code == 401
+
+    asyncio.run(exercise())
+    with admin_engine.connect() as connection:
+        assert (
+            connection.scalar(
+                text("SELECT count(*) FROM ops.audit_event WHERE action='BUSINESS_LOGIN_SUCCESS'")
+            )
+            == 1
+        )

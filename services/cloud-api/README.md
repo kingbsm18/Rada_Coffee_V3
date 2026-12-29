@@ -28,10 +28,16 @@ Both URLs are Pydantic `SecretStr` values and are never logged. The application 
 - `created_at` and `updated_at` on `org.tenant` and `org.establishment` are `TIMESTAMPTZ NOT NULL DEFAULT now()`. SQLAlchemy refreshes `updated_at` on ORM updates; there is no trigger.
 - Both `status` columns are `TEXT NOT NULL CHECK (status <> '')`, with no default or enumerated values. Tenant account-state and establishment operational-state vocabularies remain undefined; test values are arbitrary non-empty strings.
 - `org.tenant.tenant_id` is the root primary key. `org.establishment` has UUID `id` primary key, a required tenant foreign key, and the full `UNIQUE (tenant_id, id)` parent key.
-- Migration 0001 creates the seven namespaces listed in technical design §3.1 (`identity`, `org`, `device`, `catalog`, `source`, `recon`, `ops`). Only the two requested `org` entities have tables/models; proposed §4.7 `control` and `release` schemas are not initialized.
+- Migration 0001 creates the seven namespaces listed in technical design §3.1 (`identity`, `org`, `device`, `catalog`, `source`, `recon`, `ops`). Migration 0002 adds identity, membership and audit entities; proposed §4.7 `control` and `release` schemas are not initialized.
 - PostgreSQL 16 is the supported baseline because later schema work may use `NULLS NOT DISTINCT`; these initial tables have no nullable unique constraints.
 - The runtime role is provisioned separately from the migration role. The migration role owns the schema and tables. Outside `RADA_ENV=test/local`, startup checks that the connected runtime role is not a superuser, has no `BYPASSRLS`, and does not own `org.tenant`. Migration credentials must not be used by the application.
 - RLS is enabled and forced on both tenant-owned tables. `tenant_transaction` sets transaction-local `app.tenant_id` with bound `set_config` arguments; missing context exposes no rows.
+- `identity.user` identifies Business users globally; `identity.platform_user` is a separate unscoped Control identity. A shared password-credential table references exactly one identity kind. Only `org.membership` and tenant audit events carry tenant scope; platform identities and opaque sessions have no RLS bypass.
+- Business login requires a tenant selector because membership lookup is RLS protected. The selector is checked against the membership table before session creation; protected requests derive tenant scope only from the verified server-side session.
+- Initial sessions use audience-specific cookies (`rada_business`, `rada_control`), a 30-minute idle expiry and 12-hour absolute expiry. These values and cookie paths are provisional implementation defaults.
+- Login backoff is process-local with exponential delay up to five minutes. It requires shared coordination before running multiple API workers.
+- `identity.session` stores a SHA-256 digest of the 32-byte random cookie token and a digest of a separate CSRF token. Session cleanup/expiry retention is not automated.
+- `ops.audit_event` is append-only via a database trigger. Tenant rows require matching transaction-local tenant context; platform events have a null tenant scope.
 
 ## Database setup and migrations
 
@@ -90,3 +96,13 @@ API tests use in-process ASGI requests; database integration tests require Postg
 ## Error status note
 
 Error response codes follow the M0.1 envelope. HTTP status mappings for these codes are not approved by the technical design specification; the current 4xx/5xx choices are provisional and must not be treated as an approved external contract.
+
+### Identity bootstrap
+
+After migration 0002 and runtime-role setup, create the first Control operator with:
+
+```bash
+python -m rada_cloud.bootstrap
+```
+
+Set `RADA_BOOTSTRAP_EMAIL` and `RADA_BOOTSTRAP_PASSWORD` to provide values non-interactively; absent values are prompted with the password hidden. There is no default password. The initial password must be at least 12 characters.

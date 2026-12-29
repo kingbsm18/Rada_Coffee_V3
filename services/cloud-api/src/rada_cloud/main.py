@@ -30,6 +30,7 @@ from rada_cloud.errors import (
     request_id_for,
     validation_error_handler,
 )
+from rada_cloud.identity import install_auth_routes
 
 REQUEST_ID_HEADER = b"x-request-id"
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
@@ -192,6 +193,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, internal_error_handler)
+    install_auth_routes(app)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
