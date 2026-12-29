@@ -1,15 +1,17 @@
 """PostgreSQL 16 integration tests for migrations and tenant RLS."""
 
 import asyncio
+import json
 import os
 from collections.abc import Iterator
+from decimal import Decimal
 from uuid import uuid4
 
-import pytest
 import httpx
-from argon2 import PasswordHasher
+import pytest
 from alembic import command
 from alembic.config import Config
+from argon2 import PasswordHasher
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
@@ -74,6 +76,9 @@ def postgres() -> Iterator[tuple[Engine, Engine, str]]:
             )
         )
         connection.execute(text(f'GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA ops TO "{role}"'))
+        connection.execute(
+            text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA source TO "{role}"')
+        )
 
     app_url = make_url(normalized_url).set(username=role, password=password)
     app_engine = create_engine(app_url, pool_size=1, max_overflow=0)
@@ -292,23 +297,32 @@ def test_tenant_transaction_rejects_used_session(postgres) -> None:
 def test_membership_rls_and_audience_bound_login(postgres) -> None:
     """Business sessions authenticate only on Business routes; membership is tenant isolated."""
     admin_engine, app_engine, _ = postgres
-    tenant_a, tenant_b, user_id, membership_id = uuid4(), uuid4(), uuid4(), uuid4()
+    tenant_a, tenant_b, user_id, membership_id, platform_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
     with admin_engine.begin() as connection:
         connection.execute(
             text(
-                "INSERT INTO org.tenant (tenant_id,name,status) VALUES (:a,'A','ACTIVE'),(:b,'B','ACTIVE')"
+                "INSERT INTO org.tenant (tenant_id,name,status) "
+                "VALUES (:a,'A','ACTIVE'),(:b,'B','ACTIVE')"
             ),
             {"a": tenant_a, "b": tenant_b},
         )
         connection.execute(
             text(
-                "INSERT INTO identity.\"user\" (id,email,display_name,status) VALUES (:id,'manager@example.test','Manager','ACTIVE')"
+                'INSERT INTO identity."user" (id,email,display_name,status) '
+                "VALUES (:id,'manager@example.test','Manager','ACTIVE')"
             ),
             {"id": user_id},
         )
         connection.execute(
             text(
-                "INSERT INTO identity.password_credential (id,user_id,password_hash) VALUES (:id,:user,:hash)"
+                "INSERT INTO identity.password_credential (id,user_id,password_hash) "
+                "VALUES (:id,:user,:hash)"
             ),
             {
                 "id": uuid4(),
@@ -318,7 +332,26 @@ def test_membership_rls_and_audience_bound_login(postgres) -> None:
         )
         connection.execute(
             text(
-                "INSERT INTO org.membership (id,tenant_id,user_id,role_code,status) VALUES (:id,:tenant,:user,'MANAGER','ACTIVE')"
+                "INSERT INTO identity.platform_user (id,email,display_name,status) "
+                "VALUES (:id,'control@example.test','Control','ACTIVE')"
+            ),
+            {"id": platform_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO identity.password_credential (id,platform_user_id,password_hash) "
+                "VALUES (:id,:user,:hash)"
+            ),
+            {
+                "id": uuid4(),
+                "user": platform_id,
+                "hash": PasswordHasher().hash("control password long enough"),
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO org.membership (id,tenant_id,user_id,role_code,status) "
+                "VALUES (:id,:tenant,:user,'MANAGER','ACTIVE')"
             ),
             {"id": membership_id, "tenant": tenant_a, "user": user_id},
         )
@@ -368,6 +401,20 @@ def test_membership_rls_and_audience_bound_login(postgres) -> None:
                     )
                 ).status_code == 204
                 assert (await client.get("/api/v1/business/auth/me")).status_code == 401
+                control_login = await client.post(
+                    "/api/v1/control/auth/login",
+                    json={
+                        "email": "control@example.test",
+                        "password": "control password long enough",
+                    },
+                )
+                assert control_login.status_code == 200
+                denied = await client.post(
+                    f"/api/v1/business/pos/integrations/{uuid4()}/imports",
+                    content=b"{}",
+                    headers={"content-type": "application/json"},
+                )
+                assert denied.status_code == 401
 
     asyncio.run(exercise())
     with admin_engine.connect() as connection:
@@ -377,3 +424,168 @@ def test_membership_rls_and_audience_bound_login(postgres) -> None:
             )
             == 1
         )
+
+
+def test_pos_tables_are_forced_rls_and_file_import_is_idempotent(postgres) -> None:
+    """Runtime role cannot cross tenants; revisions remain append-only per provider key."""
+    from rada_cloud.pos import import_file
+
+    admin_engine, app_engine, _ = postgres
+    tenant_a, tenant_b, site_a, site_b = uuid4(), uuid4(), uuid4(), uuid4()
+    integration_a, integration_b, profile_a = uuid4(), uuid4(), uuid4()
+    with admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO org.tenant (tenant_id,name,status) VALUES "
+                "(:a,'POS A','ACTIVE'),(:b,'POS B','ACTIVE')"
+            ),
+            {"a": tenant_a, "b": tenant_b},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO org.establishment (id,tenant_id,name,timezone,status) VALUES "
+                "(:sa,:a,'Site A','UTC','ACTIVE'),(:sb,:b,'Site B','UTC','ACTIVE')"
+            ),
+            {"sa": site_a, "a": tenant_a, "sb": site_b, "b": tenant_b},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO source.integration "
+                "(id,tenant_id,establishment_id,provider_code,capabilities) VALUES "
+                "(:ia,:a,:sa,'FILE','{}'),(:ib,:b,:sb,'FILE','{}')"
+            ),
+            {
+                "ia": integration_a,
+                "a": tenant_a,
+                "sa": site_a,
+                "ib": integration_b,
+                "b": tenant_b,
+                "sb": site_b,
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO source.mapping_profile (id,tenant_id,integration_id,version,profile) "
+                "VALUES (:id,:tenant,:integration,1,:profile)"
+            ),
+            {
+                "id": profile_a,
+                "tenant": tenant_a,
+                "integration": integration_a,
+                "profile": '{"fields":{"ticket_id":"id","revision":"revision",'
+                '"created_at":"created_at","lines":"lines"},'
+                '"line_fields":{"line_id":"id","quantity":"quantity",'
+                '"unit_price":"unit_price"},"timezone":"UTC","currency_decimals":2,'
+                '"status_mapping":{}}',
+            },
+        )
+
+    with tenant_session(app_engine, tenant_a) as session:
+        assert session.scalar(text("SELECT count(*) FROM source.integration")) == 1
+    with tenant_session(app_engine, tenant_b) as session:
+        assert session.scalar(text("SELECT count(*) FROM source.integration")) == 1
+        assert (
+            session.scalar(
+                text("SELECT count(*) FROM source.mapping_profile WHERE tenant_id=:tenant"),
+                {"tenant": tenant_a},
+            )
+            == 0
+        )
+
+    source = {
+        "id": "provider-ticket-1",
+        "revision": "1",
+        "created_at": "2026-12-01T10:00:00Z",
+        "lines": [{"id": "line-1", "quantity": "1", "unit_price": "22.00"}],
+    }
+    raw_bytes = json.dumps(source).encode()
+    with tenant_session(app_engine, tenant_a) as session:
+        first = import_file(
+            session,
+            tenant_id=tenant_a,
+            integration_id=integration_a,
+            filename="sample.json",
+            content_type="application/json",
+            data=raw_bytes,
+        )
+        assert first["accepted"] == 1
+    with tenant_session(app_engine, tenant_a) as session:
+        duplicate = import_file(
+            session,
+            tenant_id=tenant_a,
+            integration_id=integration_a,
+            filename="sample.json",
+            content_type="application/json",
+            data=raw_bytes,
+        )
+        assert duplicate["duplicate"] == 1
+        revised = {**source, "revision": "2"}
+        result = import_file(
+            session,
+            tenant_id=tenant_a,
+            integration_id=integration_a,
+            filename="revised.json",
+            content_type="application/json",
+            data=json.dumps(revised).encode(),
+        )
+        assert result["accepted"] == 1
+        malformed_batch = [
+            {
+                **source,
+                "id": "provider-ticket-2",
+                "revision": "1",
+            },
+            {"id": "provider-ticket-bad", "revision": "1", "lines": []},
+            {
+                **source,
+                "id": "provider-ticket-3",
+                "revision": "1",
+            },
+        ]
+        batch_result = import_file(
+            session,
+            tenant_id=tenant_a,
+            integration_id=integration_a,
+            filename="mixed.json",
+            content_type="application/json",
+            data=json.dumps(malformed_batch).encode(),
+        )
+        assert (batch_result["accepted"], batch_result["rejected"]) == (2, 1)
+    with tenant_session(app_engine, tenant_a) as session:
+        rows = session.execute(
+            text(
+                "SELECT provider_revision, unit_price FROM source.pos_ticket t "
+                "JOIN source.pos_ticket_line l ON l.tenant_id=t.tenant_id AND l.ticket_id=t.id "
+                "WHERE t.tenant_id=:tenant AND provider_ticket_id='provider-ticket-1' "
+                "ORDER BY provider_revision"
+            ),
+            {"tenant": tenant_a},
+        ).all()
+        assert [row.provider_revision for row in rows] == ["1", "2"]
+        assert all(row.unit_price == Decimal("22.000000") for row in rows)
+        raw_counts = session.execute(
+            text(
+                "SELECT processing_state, count(*) FROM source.raw_landing "
+                "WHERE tenant_id=:tenant GROUP BY processing_state"
+            ),
+            {"tenant": tenant_a},
+        ).all()
+        assert {row.processing_state: row.count for row in raw_counts}["REJECTED"] == 1
+
+    with admin_engine.connect() as connection:
+        state = connection.execute(
+            text(
+                "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname='source' AND c.relkind='r'"
+            )
+        ).all()
+        assert {row.relname for row in state} == {
+            "integration",
+            "mapping_profile",
+            "raw_landing",
+            "pos_ticket",
+            "pos_ticket_line",
+            "pos_adjustment",
+        }
+        assert all(row.relrowsecurity and row.relforcerowsecurity for row in state)

@@ -106,3 +106,9 @@ python -m rada_cloud.bootstrap
 ```
 
 Set `RADA_BOOTSTRAP_EMAIL` and `RADA_BOOTSTRAP_PASSWORD` to provide values non-interactively; absent values are prompted with the password hidden. There is no default password. The initial password must be at least 12 characters.
+
+### Provisional decisions
+
+- M1.3 POS file import details are provisional because POS schemas and integration workflow in TD19–TD30/P20–P27 remain proposed. This implementation uses tenant-owned `source.*` tables, CSV/JSON request bodies, a 10 MiB limit, and provider ticket revision deduplication with PostgreSQL `NULLS NOT DISTINCT`.
+- Mapping profiles use strict declarative field paths, timezone, currency decimal precision, status mapping, and product mapping. `money_representation` is `MAJOR` by default or `MINOR` for integer minor-unit providers. Unknown input record fields are ignored; profile keys outside the supported schema are rejected. The file connector does not infer provider-specific refund or void behavior.
+- The Business import endpoint is `POST /api/v1/business/pos/integrations/{integration_id}/imports`; CSV or JSON is sent as the request body and the filename is supplied in `X-Filename`. These route and transport choices are provisional.

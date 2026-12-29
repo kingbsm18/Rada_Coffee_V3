@@ -178,8 +178,10 @@ def upgrade() -> None:
     op.execute("ALTER TABLE ops.audit_event FORCE ROW LEVEL SECURITY")
     op.execute(
         "CREATE POLICY audit_tenant_isolation ON ops.audit_event "
-        "USING (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid) "
-        "WITH CHECK (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid)"
+        "USING (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting("
+        "'app.tenant_id', true), '')::uuid) "
+        "WITH CHECK (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting("
+        "'app.tenant_id', true), '')::uuid)"
     )
     op.execute("REVOKE UPDATE, DELETE, TRUNCATE ON ops.audit_event FROM PUBLIC")
     op.execute(

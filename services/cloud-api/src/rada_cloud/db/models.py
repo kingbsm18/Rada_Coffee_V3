@@ -1,6 +1,7 @@
 """The initial organization schema entities."""
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -8,7 +9,9 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Numeric,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     func,
@@ -185,3 +188,114 @@ class AuditEvent(Base):
     metadata_json: Mapped[dict[str, str]] = mapped_column(
         "metadata", JSONB, nullable=False, server_default="{}"
     )
+
+
+class PosIntegration(Base):
+    """Tenant-scoped POS integration configuration."""
+
+    __tablename__ = "integration"
+    __table_args__ = {"schema": "source"}
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    establishment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    provider_code: Mapped[str] = mapped_column(Text, nullable=False)
+    capabilities: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MappingProfileRow(Base):
+    """Immutable version of a declarative POS field mapping."""
+
+    __tablename__ = "mapping_profile"
+    __table_args__ = {"schema": "source"}
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    integration_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    version: Mapped[int] = mapped_column(nullable=False)
+    profile: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RawLanding(Base):
+    """Raw file and record payload; processing metadata does not alter payload."""
+
+    __tablename__ = "raw_landing"
+    __table_args__ = {"schema": "source"}
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    establishment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    integration_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    mapping_profile_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    file_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    record_number: Mapped[int] = mapped_column(nullable=False)
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    raw_bytes: Mapped[bytes] = mapped_column(nullable=False)
+    provenance: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    processing_state: Mapped[str] = mapped_column(Text, nullable=False)
+    rejection_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class PosTicket(Base):
+    """Canonical versioned POS ticket, preserving both source and receipt time."""
+
+    __tablename__ = "pos_ticket"
+    __table_args__ = {"schema": "source"}
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    establishment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    integration_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    raw_landing_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    provider_ticket_id: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_revision: Mapped[str | None] = mapped_column(Text)
+    source_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    completeness_grade: Mapped[str] = mapped_column(Text, nullable=False)
+    completeness_reason: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class PosTicketLine(Base):
+    """Canonical POS line with exact NUMERIC quantity and money values."""
+
+    __tablename__ = "pos_ticket_line"
+    __table_args__ = {"schema": "source"}
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    establishment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    ticket_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    provider_line_id: Mapped[str] = mapped_column(Text, nullable=False)
+    product_ref: Mapped[str | None] = mapped_column(Text)
+    product_name: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    source_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completeness_grade: Mapped[str] = mapped_column(Text, nullable=False)
+    completeness_reason: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class PosAdjustment(Base):
+    """Canonical void/refund adjustment, without imposing precedence rules."""
+
+    __tablename__ = "pos_adjustment"
+    __table_args__ = {"schema": "source"}
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    establishment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    ticket_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    line_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    provider_adjustment_id: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    currency: Mapped[str | None] = mapped_column(Text)
+    source_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completeness_grade: Mapped[str] = mapped_column(Text, nullable=False)
+    completeness_reason: Mapped[str] = mapped_column(Text, nullable=False)
