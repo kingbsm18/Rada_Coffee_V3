@@ -37,6 +37,19 @@ def run_migration(database_url: str, direction: str, revision: str) -> None:
         command.downgrade(alembic, revision)
 
 
+def grant_runtime_privileges(connection, role: str) -> None:
+    """Grant the runtime role its minimum privileges (re-run after schemas are recreated)."""
+    for schema in SCHEMAS:
+        connection.execute(text(f'GRANT USAGE ON SCHEMA {schema} TO "{role}"'))
+    for schema in ("org", "identity", "source"):
+        connection.execute(
+            text(
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO "{role}"'
+            )
+        )
+    connection.execute(text(f'GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA ops TO "{role}"'))
+
+
 @pytest.fixture(scope="session")
 def postgres() -> Iterator[tuple[Engine, Engine, str]]:
     """Use only a named test database and provision a non-owner runtime role."""
@@ -65,20 +78,7 @@ def postgres() -> Iterator[tuple[Engine, Engine, str]]:
     password = uuid4().hex
     with admin_engine.begin() as connection:
         connection.exec_driver_sql(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}'")
-        for schema in SCHEMAS:
-            connection.execute(text(f'GRANT USAGE ON SCHEMA {schema} TO "{role}"'))
-        connection.execute(
-            text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA org TO "{role}"')
-        )
-        connection.execute(
-            text(
-                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA identity TO "{role}"'
-            )
-        )
-        connection.execute(text(f'GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA ops TO "{role}"'))
-        connection.execute(
-            text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA source TO "{role}"')
-        )
+        grant_runtime_privileges(connection, role)
 
     app_url = make_url(normalized_url).set(username=role, password=password)
     app_engine = create_engine(app_url, pool_size=1, max_overflow=0)
@@ -96,7 +96,7 @@ def postgres() -> Iterator[tuple[Engine, Engine, str]]:
 
 def test_migration_lifecycle_upgrade_insert_downgrade_and_reupgrade(postgres) -> None:
     """Upgrade, persist rows, downgrade all schemas, then recreate the schema."""
-    admin_engine, _, _ = postgres
+    admin_engine, _, role = postgres
     tenant_id = uuid4()
     site_id = uuid4()
     run_migration(TEST_URL, "upgrade", "head")
@@ -121,7 +121,8 @@ def test_migration_lifecycle_upgrade_insert_downgrade_and_reupgrade(postgres) ->
         )
 
     run_migration(TEST_URL, "upgrade", "head")
-    with admin_engine.connect() as connection:
+    with admin_engine.begin() as connection:
+        grant_runtime_privileges(connection, role)  # schemas were recreated; restore grants
         assert connection.scalar(text("SELECT to_regclass('org.tenant')")) == "org.tenant"
         assert connection.scalar(text("SELECT count(*) FROM org.tenant")) == 0
 

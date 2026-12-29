@@ -15,7 +15,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 configured_url = config.attributes.get("migration_database_url")
 migration_settings = (
-    MigrationSettings(migration_database_url=SecretStr(configured_url), _env_file=None)
+    MigrationSettings(RADA_MIGRATION_DATABASE_URL=SecretStr(configured_url), _env_file=None)
     if configured_url
     else MigrationSettings()
 )

@@ -195,8 +195,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP FUNCTION ops.reject_audit_mutation()")
     op.drop_table("audit_event", schema="ops")
+    op.execute("DROP FUNCTION ops.reject_audit_mutation()")
     op.drop_table("membership_establishment", schema="org")
     op.drop_table("membership", schema="org")
     op.drop_table("session", schema="identity")

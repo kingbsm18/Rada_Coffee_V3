@@ -8,7 +8,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
@@ -312,6 +312,11 @@ def install_auth_routes(app) -> None:
             principal = _get_principal(request, _audience, check_csrf=True)
             db = _database(request)
             try:
+                if principal.tenant_id is not None:
+                    db.execute(
+                        text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+                        {"tenant_id": str(principal.tenant_id)},
+                    )
                 db.execute(
                     update(UserSession)
                     .where(UserSession.id == principal.session_id)
@@ -327,19 +332,14 @@ def install_auth_routes(app) -> None:
             response.delete_cookie(
                 f"{_cookie}_csrf", path=f"/api/v1/{_audience}", secure=True, samesite="strict"
             )
-            return response
+            return None
+
+        me_dependency = Depends(
+            require_role("MANAGER" if audience == "business" else "SUPER_ADMIN", audience=audience)
+        )
 
         @router.get("/me", response_model=SessionResponse)
-        def me(
-            principal: Annotated[
-                Principal,
-                Depends(
-                    require_role(
-                        "MANAGER" if audience == "business" else "SUPER_ADMIN", audience=audience
-                    )
-                ),
-            ],
-        ):
+        def me(principal: Principal = me_dependency):
             return SessionResponse(
                 subject_id=principal.subject_id, role=principal.role, tenant_id=principal.tenant_id
             )

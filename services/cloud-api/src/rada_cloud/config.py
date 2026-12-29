@@ -15,6 +15,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     environment: Literal["local", "test", "production"] = Field(
@@ -45,6 +46,7 @@ class MigrationSettings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     migration_database_url: SecretStr = Field(validation_alias="RADA_MIGRATION_DATABASE_URL")
