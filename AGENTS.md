@@ -21,7 +21,7 @@ Before changing files or recommending implementation:
 5. Identify applicable requirement/decision IDs and statuses. Record material assumptions and conflicts.
 6. If a source is missing or contradictory, continue independent work where safe and report the exact unresolved point. Do not invent the missing decision.
 
-The governing controlled specification is references/RADA_COFFEE_FINAL_BUSINESS_RULES_V3.7.md (document baseline V3.6-R1). Original source is preserved under references/archive/. The interface expansion is docs/architecture/interface-contracts.md; it is PROPOSED and does not amend the governing specification.
+The governing controlled specification is `references/RADA_COFFEE_FINAL_BUSINESS_RULES_V3.7.md` (document baseline V3.6-R1). Original source is preserved under `references/archive/`. The interface expansion is `docs/architecture/interface-contracts.md`; it is PROPOSED and does not amend the governing specification. The architecture addendum is `docs/architecture/RADA_COFFEE_V3_TECHNICAL_DESIGN_SPECIFICATION.md`.
 
 ## 3. Technology stack and responsibilities
 
@@ -63,7 +63,7 @@ Approval of a direction does not approve every implementation detail, threshold,
 
 ## 6. Business requirements and decision-status governance
 
-Preserve identifiers exactly: R1–R39, TD1–TD32, P1–P27 and ADR-EDGE-002. Do not renumber, reuse, silently remove, or redefine them.
+Preserve the controlled inventory exactly: R1–R39, TD1–TD32, P1–P27 and ADR-EDGE-002. Do not renumber, reuse, silently remove, or redefine them. The architecture addendum at `docs/architecture/RADA_COFFEE_V3_TECHNICAL_DESIGN_SPECIFICATION.md` additionally records P28 as PROPOSED and U19–U25 as UNRESOLVED; those addendum identifiers do not extend or alter the controlled inventory or change any approval status or rule.
 
 Status meanings:
 

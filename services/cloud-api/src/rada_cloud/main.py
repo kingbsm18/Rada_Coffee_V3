@@ -11,9 +11,9 @@ import uuid
 from contextlib import asynccontextmanager
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -21,6 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rada_cloud.config import Settings
+from rada_cloud.db.session import make_engine, tenant_transaction, verify_runtime_role
 from rada_cloud.errors import (
     AppError,
     app_error_handler,
@@ -29,11 +30,13 @@ from rada_cloud.errors import (
     request_id_for,
     validation_error_handler,
 )
+from rada_cloud.identity import Principal, install_auth_routes, require_role
 
 REQUEST_ID_HEADER = b"x-request-id"
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 request_id_context: ContextVar[str] = ContextVar("rada_request_id", default="-")
 logger = logging.getLogger("rada_cloud")
+BusinessManager = Annotated[Principal, Depends(require_role("MANAGER", audience="business"))]
 _logging_configured = False
 
 
@@ -168,18 +171,65 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     else:
         app_settings = settings
 
+    runtime_engine = make_engine(app_settings) if app_settings.database_url is not None else None
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
         configure_logging(app_settings.log_level)
-        yield
+        try:
+            if app_settings.environment not in {"test", "local"}:
+                if runtime_engine is None:
+                    raise RuntimeError("RADA_DATABASE_URL is required for the production runtime")
+                verify_runtime_role(runtime_engine)
+            yield
+        finally:
+            if runtime_engine is not None:
+                runtime_engine.dispose()
 
     app = FastAPI(title="RADA Coffee Cloud API", lifespan=lifespan)
     app.state.settings = app_settings
+    app.state.database_engine = runtime_engine
     app.add_middleware(RequestIdMiddleware)
     app.add_exception_handler(AppError, app_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, internal_error_handler)
+    install_auth_routes(app)
+
+    @app.post("/api/v1/business/pos/integrations/{integration_id}/imports")
+    async def import_pos_file(
+        integration_id: uuid.UUID,
+        request: Request,
+        principal: BusinessManager,
+    ) -> dict[str, Any]:
+        """Import a CSV/JSON body; tenant scope is taken only from the business session."""
+        if principal.tenant_id is None:
+            raise AppError("FORBIDDEN", "Permission denied", 403)
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        filename = request.headers.get("x-filename", "upload")
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > 10 * 1024 * 1024:
+                raise AppError("UPLOAD_TOO_LARGE", "Upload exceeds the maximum size", 413)
+            chunks.append(chunk)
+        if runtime_engine is None:
+            raise AppError("TEMPORARY_UNAVAILABLE", "POS import is unavailable", 503)
+        from sqlalchemy.orm import Session
+
+        from rada_cloud.pos import import_file
+
+        with Session(runtime_engine, expire_on_commit=False) as db:
+            with tenant_transaction(db, principal.tenant_id):
+                return import_file(
+                    db,
+                    tenant_id=principal.tenant_id,
+                    integration_id=integration_id,
+                    filename=filename,
+                    content_type=content_type,
+                    data=b"".join(chunks),
+                )
 
     @app.get("/health")
     async def health() -> dict[str, str]:

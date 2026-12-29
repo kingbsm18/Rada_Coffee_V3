@@ -15,6 +15,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     environment: Literal["local", "test", "production"] = Field(
@@ -34,6 +35,27 @@ class Settings(BaseSettings):
         scheme = urlsplit(self.database_url.get_secret_value()).scheme
         if scheme not in {"postgresql", "postgresql+psycopg"}:
             raise ValueError("RADA_DATABASE_URL must use PostgreSQL with psycopg")
+        return self
+
+
+class MigrationSettings(BaseSettings):
+    """Alembic-only settings, separate from application runtime credentials."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="RADA_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    migration_database_url: SecretStr = Field(validation_alias="RADA_MIGRATION_DATABASE_URL")
+
+    @model_validator(mode="after")
+    def validate_migration_database_url(self) -> "MigrationSettings":
+        scheme = urlsplit(self.migration_database_url.get_secret_value()).scheme
+        if scheme not in {"postgresql", "postgresql+psycopg"}:
+            raise ValueError("RADA_MIGRATION_DATABASE_URL must use PostgreSQL with psycopg")
         return self
 
 

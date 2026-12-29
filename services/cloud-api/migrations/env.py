@@ -3,19 +3,23 @@
 from logging.config import fileConfig
 
 from alembic import context
+from pydantic import SecretStr
 from sqlalchemy import engine_from_config, pool
 
-from rada_cloud.config import Settings, psycopg_database_url
+from rada_cloud.config import MigrationSettings, psycopg_database_url
 from rada_cloud.db import models  # noqa: F401
 from rada_cloud.db.base import Base
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
-settings = Settings()
-if settings.database_url is None:
-    raise RuntimeError("RADA_DATABASE_URL is required for migrations")
-database_url = psycopg_database_url(settings.database_url)
+configured_url = config.attributes.get("migration_database_url")
+migration_settings = (
+    MigrationSettings(RADA_MIGRATION_DATABASE_URL=SecretStr(configured_url), _env_file=None)
+    if configured_url
+    else MigrationSettings()
+)
+database_url = psycopg_database_url(migration_settings.migration_database_url)
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
