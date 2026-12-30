@@ -60,3 +60,13 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -q
+
+  edge-runtime:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/edge-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked

@@ -32,6 +32,7 @@ from rada_cloud.errors import (
     validation_error_handler,
 )
 from rada_cloud.identity import Principal, install_auth_routes, require_role
+from rada_cloud.pos_inbound import install_pos_inbound_routes
 
 REQUEST_ID_HEADER = b"x-request-id"
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
@@ -197,6 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(Exception, internal_error_handler)
     install_auth_routes(app)
     install_edge_routes(app)
+    install_pos_inbound_routes(app)
 
     @app.post("/api/v1/business/pos/integrations/{integration_id}/imports")
     async def import_pos_file(
