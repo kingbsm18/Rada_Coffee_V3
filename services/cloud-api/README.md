@@ -133,3 +133,26 @@ Provisional decisions (the spec marks these PROPOSED or UNRESOLVED; none is an a
 - **Limits:** 500 events and 1 MiB per request (`413` above that). No rate limiting yet.
 - **Status values:** boxes and cameras use `ACTIVE`, and `REVOKED` for revoked boxes, with only a non-empty check in the database.
 - **Not built:** pairing/registration (TD13), config, heartbeat, commands, snapshots, the SuperAdmin UI for devices.
+
+## POS inbound: webhooks and polling (M1.5)
+
+All POS data goes through the same raw landing, mapping profile and normalization as file import.
+Onboard a POS with the operator CLI (runtime database URL, explicit tenant):
+
+```bash
+python -m rada_cloud.pos_admin create-integration --tenant <uuid> --establishment <uuid> --provider <code> --profile profile.json
+# push: the provider calls POST /api/v1/pos/webhooks/<integration_id>
+python -m rada_cloud.pos_admin add-webhook --tenant <uuid> --integration <uuid> --secret-ref env:RADA_SECRET_ACME [--items-path data.orders]
+# pull
+python -m rada_cloud.pos_admin add-poll --tenant <uuid> --integration <uuid> --url https://... --secret-ref env:RADA_SECRET_ACME_API \
+    --items-path orders --cursor-param after --cursor-path next --interval 60
+python -m rada_cloud.pos_admin run-poller --loop
+```
+
+Provisional decisions (not approvals):
+
+- **Webhook signature:** `X-Rada-Signature: sha256=<hex HMAC-SHA256 of the raw body>`. A real provider with its own signature scheme (or a timestamped one) needs its own verifier. Identical replays are no-ops; there is no timestamp window.
+- **Secrets:** only `env:RADA_SECRET_*` references are stored. A secrets manager is not decided.
+- **Polling:** one GET per page with an optional cursor, bearer auth, no redirects. In production the URL must be https and resolve to public addresses (checked before the request; DNS rebinding is not defended against). Run a single poller process.
+- **Audit:** `POS_WEBHOOK_IMPORT` / `POS_POLL_IMPORT` carry counts only.
+- **Real providers:** none has been integrated or tested. Each needs its documentation and a real sample export before its mapping can be trusted.

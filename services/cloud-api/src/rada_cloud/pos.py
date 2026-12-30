@@ -197,6 +197,7 @@ def import_file(
     filename: str,
     content_type: str,
     data: bytes,
+    source: str = "file",
 ) -> dict[str, Any]:
     """Land all records before normalization; failures retain their raw rows."""
     if len(data) > MAX_UPLOAD_BYTES:
@@ -251,7 +252,7 @@ def import_file(
         record_number=0,
         payload={"raw_text": data.decode("utf-8", "replace")},
         raw_bytes=data,
-        provenance={"filename": filename, "content_type": content_type, "kind": "file"},
+        provenance={"filename": filename, "content_type": content_type, "kind": source},
         received_at=datetime.now(UTC),
         processing_state="LANDED",
         rejection_reason=None,
@@ -285,7 +286,7 @@ def import_file(
             AuditEvent(
                 id=uuid4(),
                 tenant_id=tenant_id,
-                action="POS_FILE_IMPORT",
+                action=f"POS_{source.upper()}_IMPORT",
                 metadata_json={"accepted": 0, "duplicate": 0, "rejected": 1},
             )
         )
@@ -333,7 +334,7 @@ def import_file(
             AuditEvent(
                 id=uuid4(),
                 tenant_id=tenant_id,
-                action="POS_FILE_IMPORT",
+                action=f"POS_{source.upper()}_IMPORT",
                 metadata_json={"accepted": 0, "duplicate": 0, "rejected": 1},
             )
         )
@@ -470,7 +471,10 @@ def import_file(
 
     session.add(
         AuditEvent(
-            id=uuid4(), tenant_id=tenant_id, action="POS_FILE_IMPORT", metadata_json=counts.copy()
+            id=uuid4(),
+            tenant_id=tenant_id,
+            action=f"POS_{source.upper()}_IMPORT",
+            metadata_json=counts.copy(),
         )
     )
     return {**counts, "outcomes": outcomes}

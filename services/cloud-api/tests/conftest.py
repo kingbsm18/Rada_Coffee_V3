@@ -41,6 +41,8 @@ def grant_runtime_privileges(connection, role: str) -> None:
     connection.execute(
         text(f'GRANT EXECUTE ON FUNCTION device.authenticate_credential(text) TO "{role}"')
     )
+    for function in ("source.webhook_target(uuid)", "source.list_poll_sources()"):
+        connection.execute(text(f'GRANT EXECUTE ON FUNCTION {function} TO "{role}"'))
 
 
 @pytest.fixture(scope="session")

@@ -516,5 +516,9 @@ def test_pos_tables_are_forced_rls_and_file_import_is_idempotent(postgres) -> No
             "pos_ticket_line",
             "pos_adjustment",
             "cv_observation",
+            "webhook_endpoint",
+            "poll_source",
         }
-        assert all(row.relrowsecurity and row.relforcerowsecurity for row in state)
+        assert all(row.relrowsecurity for row in state)
+        exempt = {"webhook_endpoint", "poll_source"}  # owner-run lookup functions need these
+        assert all(row.relforcerowsecurity for row in state if row.relname not in exempt)
