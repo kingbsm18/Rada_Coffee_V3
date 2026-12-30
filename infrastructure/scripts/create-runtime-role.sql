@@ -48,3 +48,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"migration_role" IN SCHEMA recon
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"runtime_role";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migration_role" IN SCHEMA ops
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"runtime_role";
+
+GRANT EXECUTE ON FUNCTION device.authenticate_credential(text) TO :"runtime_role";

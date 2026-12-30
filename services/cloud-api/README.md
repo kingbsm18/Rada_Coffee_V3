@@ -112,3 +112,24 @@ Set `RADA_BOOTSTRAP_EMAIL` and `RADA_BOOTSTRAP_PASSWORD` to provide values non-i
 - M1.3 POS file import details are provisional because POS schemas and integration workflow in TD19–TD30/P20–P27 remain proposed. This implementation uses tenant-owned `source.*` tables, CSV/JSON request bodies, a 10 MiB limit, and provider ticket revision deduplication with PostgreSQL `NULLS NOT DISTINCT`.
 - Mapping profiles use strict declarative field paths, timezone, currency decimal precision, status mapping, and product mapping. `money_representation` is `MAJOR` by default or `MINOR` for integer minor-unit providers. Unknown input record fields are ignored; profile keys outside the supported schema are rejected. The file connector does not infer provider-specific refund or void behavior.
 - The Business import endpoint is `POST /api/v1/business/pos/integrations/{integration_id}/imports`; CSV or JSON is sent as the request body and the filename is supplied in `X-Filename`. These route and transport choices are provisional.
+
+## Edge device ingestion (M1.4)
+
+`POST /api/edge/v1/events` (TD12 namespace) accepts batches of TD17 CV events from an authenticated Edge box. Every event is validated, checked against the box's own tenant, site, box and registered cameras, deduplicated on `(tenant_id, box_id, event_id)`, committed, and only then receipted. Per-event outcomes are `accepted`, `duplicate` or `rejected`. A partial batch commits its valid events; it is never all-or-nothing.
+
+Provision and revoke boxes with the operator CLI (runtime database URL, tenant given explicitly). The device token is printed once and only its SHA-256 digest is stored:
+
+```bash
+python -m rada_cloud.devices provision-box --tenant <uuid> --establishment <uuid> --camera counter --camera bar
+python -m rada_cloud.devices revoke-box --tenant <uuid> --box <uuid>
+```
+
+Provisional decisions (the spec marks these PROPOSED or UNRESOLVED; none is an approval):
+
+- **Credential mechanism:** opaque bearer token (`Authorization: Bearer rdc_...`), stored as a digest in `device.credential.secret_ref`. No expiry or rotation flow yet.
+- **Credential lookup:** `device.authenticate_credential(text)` is a narrow `SECURITY DEFINER` function so a device can be authenticated before any tenant context exists. `device.edge_box` and `device.credential` therefore use `ENABLE` (not `FORCE`) row level security; the runtime role is not the owner and remains fully subject to RLS. The runtime role needs `EXECUTE` on the function (`infrastructure/scripts/create-runtime-role.sql` grants it).
+- **Envelope:** `{"batch_id": <uuid, optional>, "events": [...]}`; receipt `{"batch_id", "results": [{"index", "event_id", "outcome", "reason"?}]}`.
+- **Rejection reasons:** `SCHEMA_INVALID`, `UNSUPPORTED_SCHEMA_VERSION`, `IDENTITY_MISMATCH`, `UNKNOWN_CAMERA`. Which missing attributes become `DATA_INCOMPLETE` instead of rejections is still UNRESOLVED and not decided here.
+- **Limits:** 500 events and 1 MiB per request (`413` above that). No rate limiting yet.
+- **Status values:** boxes and cameras use `ACTIVE`, and `REVOKED` for revoked boxes, with only a non-empty check in the database.
+- **Not built:** pairing/registration (TD13), config, heartbeat, commands, snapshots, the SuperAdmin UI for devices.

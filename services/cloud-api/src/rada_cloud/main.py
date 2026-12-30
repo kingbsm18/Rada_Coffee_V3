@@ -22,6 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rada_cloud.config import Settings
 from rada_cloud.db.session import make_engine, tenant_transaction, verify_runtime_role
+from rada_cloud.edge import install_edge_routes
 from rada_cloud.errors import (
     AppError,
     app_error_handler,
@@ -195,6 +196,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, internal_error_handler)
     install_auth_routes(app)
+    install_edge_routes(app)
 
     @app.post("/api/v1/business/pos/integrations/{integration_id}/imports")
     async def import_pos_file(
